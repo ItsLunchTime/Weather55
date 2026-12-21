@@ -191,14 +191,16 @@
     const q = input.value.trim();
     const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (m) return { lat: +m[1], lon: +m[2], label: q };
-    const url = `${NOMINATIM}/search?format=jsonv2&limit=1&countrycodes=${COUNTRY_CODES}&q=${encodeURIComponent(q)}`;
+    const url = `${NOMINATIM}/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=${COUNTRY_CODES}&q=${encodeURIComponent(q)}`;
     const results = await fetchJSON(url, { retries: 1 });
     if (!results.length) throw new Error(`Couldn't find “${q}”. Try a more specific US address or city, state.`);
     const r = results[0];
-    return { lat: +r.lat, lon: +r.lon, label: shortLabel(r.display_name) };
+    return { lat: +r.lat, lon: +r.lon, label: placeLabel(r) };
   }
-  function shortLabel(name) {
-    return name.split(',').slice(0, 3).join(',').trim();
+  function placeLabel(r) {
+    const state = r.address?.state;
+    if (r.name && state && r.name !== state) return `${r.name}, ${state}`;
+    return r.display_name.split(',').slice(0, 3).join(',').trim();
   }
 
   // ---------- Routing (OSRM) ----------
@@ -632,8 +634,9 @@
         const end = new Date(a.ends || a.expires).getTime();
         const t = s.eta.getTime();
         if ((start && t < start - 3600e3) || (end && t > end)) continue;
-        if (!byId.has(f.id)) byId.set(f.id, { a, places: new Set() });
-        byId.get(f.id).places.add(s.wx.place || 'route');
+        const key = `${a.event}|${a.ends || a.expires}`;
+        if (!byId.has(key)) byId.set(key, { a, places: new Set() });
+        byId.get(key).places.add(s.wx.place || 'route');
       }
     });
     if (!byId.size) { els.alerts.hidden = true; els.alerts.innerHTML = ''; return; }
