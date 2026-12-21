@@ -24,6 +24,9 @@ Opening `index.html` on GitHub only shows its source code. GitHub displays files
 - A summary shows distance, drive time, temperature range, arrival time and the worst stretch of the drive.
 - **Active weather alerts** (warnings, watches, advisories, special statements) from NOAA, Environment Canada and, in Germany, the DWD are listed if they are in effect while you pass through.
 - °F/°C toggle (also switches miles to km). Light and dark mode.
+- **Share a route.** After each search the address bar holds a link to that exact route, departure time and units, and the **Share** button copies it (or opens your phone's share sheet). Opening the link runs the route straight away. If the shared departure time has already passed, it shows leaving now instead. Links made from a downloaded copy open the online version. You can also write one by hand:
+  `https://raw.githack.com/ItsLunchTime/Weather55/HEAD/index.html#from=Denver, CO&to=Chicago, IL&t=2026-12-24T15:00Z&u=C`
+  (`t` is the departure time in UTC; leave it out for "leave now". `u` is `F` or `C`. Optional `fll`/`tll` give exact `lat,lon` for each end and skip the address lookup.) The part after `#` stays in your browser and isn't sent to any server.
 
 ## Data sources (all public and free)
 | What | Service |

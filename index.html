@@ -173,6 +173,10 @@ button { font: inherit; cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .summary h2 { margin: 0 0 6px; font-size: 1rem; }
+.summary .head { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.share-btn { flex: none; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: .85rem; cursor: pointer; }
+.share-btn:hover { background: var(--accent); color: #fff; }
+.share-msg { font-size: .8rem; color: var(--muted); margin-top: 4px; word-break: break-all; }
 .summary .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
 .summary .stat { background: var(--bg); border-radius: 8px; padding: 8px; text-align: center; }
 .summary .stat b { display: block; font-size: 1.05rem; }
@@ -453,7 +457,7 @@ button { font: inherit; cursor: pointer; }
   document.querySelectorAll('input[name="units"]').forEach((r) => r.addEventListener('change', () => {
     units = document.querySelector('input[name="units"]:checked').value;
     try { localStorage.setItem('rw-units', units); } catch { /* ignore */ }
-    if (lastResult) render(lastResult);
+    if (lastResult) { render(lastResult); writeShareHash(lastResult); }
   }));
   try {
     const saved = localStorage.getItem('rw-units');
@@ -1303,12 +1307,15 @@ button { font: inherit; cursor: pointer; }
         return { ...s, eta, wx, alerts };
       });
 
-      lastResult = { from, to, route, samples: weather, depart };
+      lastResult = { from, to, route, samples: weather, depart, later };
+      writeShareHash(lastResult);
       render(lastResult);
       const failed = weather.filter((w) => w.wx.error).length;
       const notes = [from, to]
         .filter((p) => p.approx)
         .map((p) => `Couldn't find the exact address “${p.approx}”, so this uses ${p.label} instead.`);
+      if (shareNote) notes.unshift(shareNote);
+      shareNote = '';
       if (failed === weather.length) {
         showStatus('No forecasts were available for this route. Forecasts cover the US, its territories, Canada and Europe.', 'error');
       } else if (failed) {
@@ -1410,7 +1417,8 @@ button { font: inherit; cursor: pointer; }
       ? `${fmtTemp({ temperature: Math.min(...temps), temperatureUnit: 'F' })}–${fmtTemp({ temperature: Math.max(...temps), temperatureUnit: 'F' })}`
       : '–';
     els.summary.innerHTML = `
-      <h2>${escapeHtml(from.label)} → ${escapeHtml(to.label)}</h2>
+      <div class="head"><h2>${escapeHtml(from.label)} → ${escapeHtml(to.label)}</h2><button type="button" class="share-btn" data-share>Share</button></div>
+      <div class="share-msg" hidden></div>
       <div class="stats">
         <div class="stat"><b>${fmtDist(route.distance)}</b><small>distance</small></div>
         <div class="stat"><b>${fmtDuration(route.duration)}</b><small>drive time</small></div>
@@ -1546,7 +1554,96 @@ button { font: inherit; cursor: pointer; }
     els.alerts.hidden = false;
   }
 
+  // ---------- Sharing ----------
+  // A route is shared via the URL hash, e.g. #from=Denver&fll=39.74,-104.99&to=Chicago&tll=41.88,-87.63&t=2026-12-24T15:00Z&u=C
+  // The hash never leaves the browser. Coordinates skip the address lookup; t is omitted for "leave now".
+  const SHARE_BASE = 'https://raw.githack.com/ItsLunchTime/Weather55/HEAD/index.html';
+  let shareNote = '';
+  const ll = (p) => `${(+p.lat).toFixed(5)},${(+p.lon).toFixed(5)}`;
+  function shareParams(r) {
+    const q = new URLSearchParams();
+    q.set('from', r.from.label); q.set('fll', ll(r.from));
+    q.set('to', r.to.label); q.set('tll', ll(r.to));
+    if (r.later) q.set('t', r.depart.toISOString().replace(/:\d\d\.\d+Z$/, 'Z'));
+    q.set('u', units);
+    return q.toString().replace(/%2C/g, ',').replace(/%3A/g, ':');
+  }
+  function writeShareHash(r) {
+    try { history.replaceState(null, '', `#${shareParams(r)}`); } catch { /* ignore */ }
+  }
+  function shareUrl(r) {
+    const base = location.protocol === 'file:' ? SHARE_BASE : location.href.split('#')[0];
+    return `${base}#${shareParams(r)}`;
+  }
+  els.summary.addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-share]') || !lastResult) return;
+    const url = shareUrl(lastResult);
+    const msg = els.summary.querySelector('.share-msg');
+    const say = (t) => { msg.textContent = t; msg.hidden = false; };
+    const title = `Route weather: ${lastResult.from.label} → ${lastResult.to.label}`;
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ title, url }); return; } catch (err) { if (err.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      say('Link copied. Anyone who opens it sees this route and departure time.');
+    } catch {
+      say(url);
+    }
+  });
+
+  function parseLL(v) {
+    const m = /^\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v || '');
+    if (!m) return null;
+    const lat = +m[1], lon = +m[2];
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
+  }
+  function loadShared() {
+    const raw = location.hash.length > 1 ? location.hash.slice(1) : location.search.slice(1);
+    if (!raw) return false;
+    const q = new URLSearchParams(raw);
+    const fill = (input, name, coordKey) => {
+      const label = (q.get(name) || '').trim();
+      const c = parseLL(q.get(coordKey));
+      if (c) setInputCoords(input, c.lat, c.lon, label || `${c.lat}, ${c.lon}`);
+      else { input.value = label; delete input.dataset.lat; delete input.dataset.lon; delete input.dataset.label; }
+      return !!(c || label);
+    };
+    if (!fill(els.from, 'from', 'fll') || !fill(els.to, 'to', 'tll')) return false;
+    drawPickedPins();
+    const u = (q.get('u') || '').toUpperCase();
+    if (u === 'C' || u === 'F') {
+      units = u;
+      document.querySelector(`input[name="units"][value="${u}"]`).checked = true;
+    }
+    shareNote = '';
+    const t = q.get('t') ? new Date(q.get('t')) : null;
+    let later = false;
+    if (t && !isNaN(t)) {
+      const diff = t.getTime() - Date.now();
+      if (diff < -15 * 60e3) {
+        shareNote = `The shared departure time (${t.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}) has passed, so this shows leaving now.`;
+      } else if (diff < 60e3) {
+        // Just now: leave now (the time picker refuses past minutes).
+      } else if (diff > MAX_DAYS_AHEAD * 864e5) {
+        shareNote = `The shared departure time is more than ${MAX_DAYS_AHEAD} days away, so this shows leaving now.`;
+      } else {
+        later = true;
+        els.departTime.value = toLocalInput(t);
+      }
+    }
+    document.querySelector(`input[name="when"][value="${later ? 'later' : 'now'}"]`).checked = true;
+    updateWhen();
+    els.form.requestSubmit();
+    return true;
+  }
+  window.addEventListener('hashchange', () => {
+    if (lastResult && location.hash.slice(1) === shareParams(lastResult)) return;
+    loadShared();
+  });
+
   updateWhen();
+  loadShared();
 })();
   </script>
 </body>
