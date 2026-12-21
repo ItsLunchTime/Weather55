@@ -599,15 +599,20 @@ button { font: inherit; cursor: pointer; }
     if (!f) return null;
     const p = f.properties;
     const [lon, lat] = f.geometry.coordinates;
-    const street = p.street ? `${p.housenumber ? `${p.housenumber} ` : ''}${p.street}` : null;
+    const street = p.street ? streetLabel(p.street, p.housenumber, q) : null;
     const isCode = p.type === 'postcode' || /^\d{5}(-\d{4})?$|^[A-Z]\d[A-Z] ?\d[A-Z]\d$/i.test(p.name || '');
-    const typedAddress = /^\s*\d/.test(q) && street;
+    const typedAddress = street && (/^\s*\d/.test(q) || (p.housenumber && q.includes(p.housenumber)));
     const parts = typedAddress ? [street, p.city || p.county] : [isCode ? null : p.name || street, p.city || p.county, p.state];
     const label = [...new Set(parts.filter(Boolean))].slice(0, 3).join(', ');
     return { lat, lon, label: label || q };
   }
 
   // Nominatim's usage policy: at most one request per second, so requests queue up here.
+  function streetLabel(road, number, q) {
+    if (!number) return road;
+    return /^\s*\d/.test(q || '') ? `${number} ${road}` : `${road} ${number}`;
+  }
+
   let lastNominatim = 0;
   let nominatimChain = Promise.resolve();
   function nominatimTurn() {
@@ -631,8 +636,11 @@ button { font: inherit; cursor: pointer; }
     const a = r.address || {};
     const state = a.state;
     const town = a.city || a.town || a.village || a.municipality || a.county;
-    // A typed street address is labelled as that address, not as the business that's there.
-    if (/^\s*\d/.test(q || '') && a.road && town) return `${a.house_number ? `${a.house_number} ` : ''}${a.road}, ${town}`;
+    // A typed street address is labelled as that address, not as the business that's there,
+    // with the number where the person put it ("77 Main St" or "Unter den Linden 77").
+    if (a.road && town && (/^\s*\d/.test(q || '') || (a.house_number && (q || '').includes(a.house_number)))) {
+      return `${streetLabel(a.road, a.house_number, q)}, ${town}`;
+    }
     if (r.addresstype === 'postcode' && town && state) return `${town}, ${state}`;
     if (r.name && state && r.name !== state) return `${r.name}, ${state}`;
     return r.display_name.split(',').slice(0, 3).join(',').trim();
