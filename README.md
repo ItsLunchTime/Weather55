@@ -15,7 +15,7 @@ Or download it to use from your own device:
 Opening `index.html` on GitHub only shows its source code. GitHub displays files rather than running them, so download it first.
 
 ## Features
-- Enter a start and destination as an address, a city ("Kingston, ON" works), or `lat, lon`. You can also use **◎ My location**, or tap the map and choose *Start here* or *Go here*.
+- Enter a start and destination anywhere in the US or Canada: a street address, a city ("Kingston, ON"), a ZIP or postal code, a landmark, or `lat, lon`. French addresses work too ("1001 Rue Sherbrooke O, Montréal, QC"). If an exact address can't be found, the app uses the street or city and says so. You can also use **◎ My location**, or tap the map and choose *Start here* or *Go here*.
 - **Leave now** or **Select a time**. The time can be up to about 7 days ahead, which is about as far as the forecasts go.
 - The route is sampled every 30 minutes of driving (at most 24 points). Each point gets the **hourly** forecast for your estimated arrival time there. If the hourly forecast doesn't reach that far, the app uses the day/night forecast instead.
 - **US points** use NOAA's National Weather Service. **Canadian points** use Environment and Climate Change Canada, from the nearest of its ~840 forecast locations within 100 km. Routes that cross the border switch services automatically.

@@ -513,12 +513,14 @@ button { font: inherit; cursor: pointer; }
     const m = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
     if (m) return { lat: +m[1], lon: +m[2], label: q };
     // Photon accepts requests from pages opened straight from a file; Nominatim needs a web address (Referer).
-    for (const lookup of [geocodePhoton, geocodeNominatim]) {
-      try {
-        const hit = await lookup(q);
-        if (hit) return hit;
-      } catch (err) {
-        console.warn('Geocoder failed', err);
+    for (const { query, approx } of queryVariants(q)) {
+      for (const lookup of [geocodePhoton, geocodeNominatim]) {
+        try {
+          const hit = await lookup(query);
+          if (hit) return { ...hit, approx: approx ? q : null };
+        } catch (err) {
+          console.warn('Geocoder failed', err);
+        }
       }
     }
     throw new Error(`Couldn't find “${q}”. Try “City, ST” or a fuller US or Canadian address — or tap the map to set the point.`);
@@ -547,8 +549,29 @@ button { font: inherit; cursor: pointer; }
     });
   }
 
+  // What to search for, in order: the address as typed; with French street directions spelled
+  // out ("Rue Sherbrooke O" -> "Rue Sherbrooke Ouest"); then, marked approximate, the street
+  // without its number and finally just the city. Weather doesn't need door-level precision.
+  function queryVariants(q) {
+    const out = [{ query: q, approx: false }];
+    const add = (query, approx) => {
+      query = query.replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
+      if (query && !out.some((v) => v.query.toLowerCase() === query.toLowerCase())) out.push({ query, approx });
+    };
+    if (/\b(rue|boul|boulevard|chemin|côte|cote|montée|montee|rang|avenue|av)\b/i.test(q)) {
+      add(q.replace(/\s+O\.?(?=\s*(,|$))/g, ' Ouest').replace(/\s+E\.?(?=\s*(,|$))/g, ' Est'), false);
+    }
+    const parts = out[out.length - 1].query.split(',');
+    if (parts.length >= 2 && /^\s*\d+[A-Za-z]?(-\d+)?\s+\D/.test(parts[0])) {
+      add([parts[0].replace(/^\s*\d+[A-Za-z]?(-\d+)?\s+/, ''), ...parts.slice(1)].join(','), true);
+    }
+    if (parts.length >= 2) add(parts.slice(1).join(','), true);
+    return out;
+  }
+
   async function geocodePhoton(q) {
-    const url = `${PHOTON}/api/?limit=10&lang=en&q=${encodeURIComponent(expandStateAbbrev(q))}`;
+    // lat/lon only bias the ranking towards North America; results are still filtered by country below.
+    const url = `${PHOTON}/api/?limit=10&lang=en&lat=45&lon=-95&q=${encodeURIComponent(expandStateAbbrev(q))}`;
     const data = await fetchJSON(url, { retries: 1 });
     const allowed = COUNTRY_CODES.toUpperCase().split(',');
     const f = (data.features || []).find((x) => allowed.includes((x.properties.countrycode || '').toUpperCase()));
@@ -556,20 +579,32 @@ button { font: inherit; cursor: pointer; }
     const p = f.properties;
     const [lon, lat] = f.geometry.coordinates;
     const street = p.street ? `${p.housenumber ? `${p.housenumber} ` : ''}${p.street}` : null;
-    const parts = [p.name || street, p.city, p.state];
+    const isCode = p.type === 'postcode' || /^\d{5}(-\d{4})?$|^[A-Z]\d[A-Z] ?\d[A-Z]\d$/i.test(p.name || '');
+    const typedAddress = /^\s*\d/.test(q) && street;
+    const parts = typedAddress ? [street, p.city || p.county] : [isCode ? null : p.name || street, p.city || p.county, p.state];
     const label = [...new Set(parts.filter(Boolean))].slice(0, 3).join(', ');
     return { lat, lon, label: label || q };
   }
 
+  let lastNominatim = 0;
   async function geocodeNominatim(q) {
+    // Nominatim's usage policy: at most one request per second.
+    const wait = lastNominatim + 1100 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastNominatim = Date.now();
     const url = `${NOMINATIM}/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=${COUNTRY_CODES}&q=${encodeURIComponent(q)}`;
     const results = await fetchJSON(url, { retries: 1 });
     if (!results.length) return null;
     const r = results[0];
-    return { lat: +r.lat, lon: +r.lon, label: placeLabel(r) };
+    return { lat: +r.lat, lon: +r.lon, label: placeLabel(r, q) };
   }
-  function placeLabel(r) {
-    const state = r.address?.state;
+  function placeLabel(r, q) {
+    const a = r.address || {};
+    const state = a.state;
+    const town = a.city || a.town || a.village || a.municipality || a.county;
+    // A typed street address is labelled as that address, not as the business that's there.
+    if (/^\s*\d/.test(q || '') && a.road && town) return `${a.house_number ? `${a.house_number} ` : ''}${a.road}, ${town}`;
+    if (r.addresstype === 'postcode' && town && state) return `${town}, ${state}`;
     if (r.name && state && r.name !== state) return `${r.name}, ${state}`;
     return r.display_name.split(',').slice(0, 3).join(',').trim();
   }
@@ -1016,12 +1051,17 @@ button { font: inherit; cursor: pointer; }
       lastResult = { from, to, route, samples: weather, depart };
       render(lastResult);
       const failed = weather.filter((w) => w.wx.error).length;
+      const notes = [from, to]
+        .filter((p) => p.approx)
+        .map((p) => `Couldn't find the exact address “${p.approx}”, so this uses ${p.label} instead.`);
       if (failed === weather.length) {
         showStatus('No forecasts were available for this route. Forecasts cover the US, its territories and Canada.', 'error');
       } else if (failed) {
-        showStatus(`${failed} of ${weather.length} points had no forecast (shown in gray).`, '');
-      } else {
-        hideStatus();
+        notes.push(`${failed} of ${weather.length} points had no forecast (shown in gray).`);
+      }
+      if (failed !== weather.length) {
+        if (notes.length) showStatus(notes.join(' '), '');
+        else hideStatus();
       }
     } catch (err) {
       console.error(err);
