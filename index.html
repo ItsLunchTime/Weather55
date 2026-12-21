@@ -10,7 +10,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d4f91">
-  <meta name="description" content="See the NOAA forecast along your driving route, timed to when you'll actually be there.">
+  <meta name="description" content="See the NOAA and Environment Canada forecast along your driving route, timed to when you'll actually be there.">
   <title>Route Weather</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231d4f91%22/%3E%3Cpath%20d%3D%22M12%2050%20C24%2040%2022%2030%2034%2028%20S50%2018%2052%2012%22%20fill%3D%22none%22%20stroke%3D%22%237fb6e6%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%222%208%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2250%22%20r%3D%225%22%20fill%3D%22%232e9d5b%22/%3E%3Ccircle%20cx%3D%2252%22%20cy%3D%2212%22%20r%3D%225%22%20fill%3D%22%23d0342c%22/%3E%3Ccircle%20cx%3D%2240%22%20cy%3D%2238%22%20r%3D%229%22%20fill%3D%22%23ffd34d%22/%3E%3Cpath%20d%3D%22M24%2046a8%208%200%200%201%202-15.7A10%2010%200%200%201%2045%2033a6.5%206.5%200%200%201-1%2013z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -75,6 +75,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 .map-wrap { position: relative; }
 #map { position: absolute; inset: 0; }
+/* Hides hairline gaps Chrome draws between map tiles at fractional zoom levels. */
+.leaflet-container img.leaflet-tile { outline: 1px solid transparent; }
 
 /* Mobile: map on top, panel scrolls below */
 @media (max-width: 760px) {
@@ -245,7 +247,7 @@ button { font: inherit; cursor: pointer; }
     <aside class="panel">
       <header class="brand">
         <h1>Route Weather</h1>
-        <p class="tagline">NOAA forecast for each stretch of your drive, at the time you'll be there.</p>
+        <p class="tagline">US and Canadian forecasts for each stretch of your drive, at the time you'll be there.</p>
       </header>
 
       <form id="route-form" class="card" autocomplete="off">
@@ -291,10 +293,11 @@ button { font: inherit; cursor: pointer; }
       <ol id="timeline" class="timeline"></ol>
 
       <footer class="credits">
-        Weather: <a href="https://www.weather.gov/documentation/services-web-api" target="_blank" rel="noopener">NOAA / National Weather Service</a> ·
+        Weather: <a href="https://www.weather.gov/documentation/services-web-api" target="_blank" rel="noopener">NOAA / National Weather Service</a> and
+        <a href="https://eccc-msc.github.io/open-data/msc-geomet/readme_en/" target="_blank" rel="noopener">Environment and Climate Change Canada</a> ·
         Routing: <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> ·
         Geocoding &amp; map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>.
-        Drive times assume no traffic. NWS forecasts cover the US and its territories only.
+        Drive times assume no traffic. Forecasts cover the US, its territories and Canada.
       </footer>
     </aside>
 
@@ -319,11 +322,12 @@ button { font: inherit; cursor: pointer; }
   'use strict';
 
   const NWS = 'https://api.weather.gov';
+  const ECCC = 'https://api.weather.gc.ca';
   const OSRM = 'https://router.project-osrm.org';
   const NOMINATIM = 'https://nominatim.openstreetmap.org';
   const PHOTON = 'https://photon.komoot.io';
-  // NWS coverage: US states plus territories.
-  const COUNTRY_CODES = 'us,pr,vi,gu,as,mp';
+  // Forecast coverage: US states and territories (NOAA) plus Canada (Environment Canada).
+  const COUNTRY_CODES = 'us,pr,vi,gu,as,mp,ca';
 
   const MIN_SAMPLE_SECONDS = 30 * 60; // a forecast point at least every 30 min of driving…
   const MAX_SAMPLES = 24;              // …but never more than this many (NWS rate limits)
@@ -517,10 +521,10 @@ button { font: inherit; cursor: pointer; }
         console.warn('Geocoder failed', err);
       }
     }
-    throw new Error(`Couldn't find “${q}”. Try “City, ST” or a fuller US address — or tap the map to set the point.`);
+    throw new Error(`Couldn't find “${q}”. Try “City, ST” or a fuller US or Canadian address — or tap the map to set the point.`);
   }
 
-  const US_STATES = {
+  const REGIONS = {
     AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California', CO: 'Colorado', CT: 'Connecticut',
     DE: 'Delaware', DC: 'District of Columbia', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois',
     IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland',
@@ -530,11 +534,15 @@ button { font: inherit; cursor: pointer; }
     RI: 'Rhode Island', SC: 'South Carolina', SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah',
     VT: 'Vermont', VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming',
     PR: 'Puerto Rico', VI: 'U.S. Virgin Islands', GU: 'Guam', AS: 'American Samoa', MP: 'Northern Mariana Islands',
+    // Canadian provinces and territories
+    AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador',
+    NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island',
+    QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon',
   };
-  // "Dallas, TX" -> "Dallas, Texas": Photon matches full state names much better.
+  // "Dallas, TX" -> "Dallas, Texas", "Kingston, ON" -> "Kingston, Ontario": Photon matches full names much better.
   function expandStateAbbrev(q) {
-    return q.replace(/(,\s*|\s)([A-Za-z]{2})(\s+\d{5}(?:-\d{4})?)?\s*$/, (all, sep, ab, zip) => {
-      const name = US_STATES[ab.toUpperCase()];
+    return q.replace(/(,\s*|\s)([A-Za-z]{2})(\s+(?:\d{5}(?:-\d{4})?|[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d))?\s*$/, (all, sep, ab, zip) => {
+      const name = REGIONS[ab.toUpperCase()];
       return name ? `${sep}${name}${zip || ''}` : all;
     });
   }
@@ -651,12 +659,20 @@ button { font: inherit; cursor: pointer; }
     return periods.find((p) => new Date(p.startTime).getTime() <= t && t < new Date(p.endTime).getTime());
   }
 
+  // Try NOAA first; where it has no coverage (404), use Environment Canada.
   async function weatherFor(sample, eta) {
+    const us = await nwsWeather(sample, eta);
+    if (!us.outside) return us;
+    const ca = await ecccWeather(sample, eta);
+    return ca || { error: 'Outside NOAA and Environment Canada coverage' };
+  }
+
+  async function nwsWeather(sample, eta) {
     let point;
     try {
       point = await nwsPoint(sample.lat, sample.lon);
     } catch (err) {
-      if (err.status === 404) return { error: 'Outside NOAA forecast coverage' };
+      if (err.status === 404) return { outside: true };
       return { error: 'NOAA point lookup failed' };
     }
     const props = point.properties;
@@ -675,14 +691,220 @@ button { font: inherit; cursor: pointer; }
         kind = 'period';
       } catch { /* ignore */ }
     }
-    if (!period) return { place, error: 'No forecast for that time (too far ahead?)' };
-    return { place, period, kind };
+    if (!period) return { place, source: 'nws', error: 'No forecast for that time (too far ahead?)' };
+    return { place, period, kind, source: 'nws' };
   }
 
-  async function alertsFor(sample) {
+  async function alertsFor(sample, wx) {
+    if (wx.source === 'eccc') return ecccAlerts(sample);
+    if (wx.source !== 'nws') return [];
     try {
       const data = await fetchJSON(`${NWS}/alerts/active?point=${sample.lat.toFixed(4)},${sample.lon.toFixed(4)}`, { retries: 1 });
       return data.features || [];
+    } catch {
+      return [];
+    }
+  }
+
+  // ---------- Weather (Environment and Climate Change Canada, MSC GeoMet API) ----------
+  // ~840 forecast locations ("city pages"), each with a 24-hour hourly forecast and
+  // about 6 days of day/night periods. A route point uses the nearest one within ECCC_MAX_KM.
+  const ECCC_MAX_KM = 100;
+  let ecccIndex = null;
+  const ecccCache = new Map();
+  const en = (v) => (v && typeof v === 'object' && 'en' in v ? v.en : v);
+
+  function ecccLocations() {
+    if (!ecccIndex) {
+      ecccIndex = fetchJSON(`${ECCC}/collections/citypageweather-realtime/items?f=json&limit=2000&properties=identifier`)
+        .then((d) => d.features.map((f) => ({
+          id: f.properties.identifier || f.id,
+          lon: f.geometry.coordinates[0],
+          lat: f.geometry.coordinates[1],
+        })));
+      ecccIndex.catch(() => { ecccIndex = null; });
+    }
+    return ecccIndex;
+  }
+
+  function ecccCity(id) {
+    if (!ecccCache.has(id)) {
+      const p = fetchJSON(`${ECCC}/collections/citypageweather-realtime/items/${encodeURIComponent(id)}?f=json`)
+        .then((f) => parseEcccCity(f.properties));
+      p.catch(() => ecccCache.delete(id));
+      ecccCache.set(id, p);
+    }
+    return ecccCache.get(id);
+  }
+
+  async function ecccWeather(sample, eta) {
+    let locs;
+    try { locs = await ecccLocations(); } catch { return { error: 'Environment Canada lookup failed' }; }
+    const near = locs
+      .map((l) => ({ ...l, km: haversine([sample.lat, sample.lon], [l.lat, l.lon]) / 1000 }))
+      .filter((l) => l.km <= ECCC_MAX_KM)
+      .sort((a, b) => a.km - b.km)
+      .slice(0, 3);
+    if (!near.length) return null;
+    let firstPlace = '';
+    // Try the nearest few: a handful of locations are no longer updated.
+    for (const loc of near) {
+      let city;
+      try { city = await ecccCity(loc.id); } catch { continue; }
+      const place = loc.km > 25 ? `near ${city.place}` : city.place;
+      firstPlace ||= place;
+      let period = findPeriod(city.hourly, eta), kind = 'hourly';
+      if (!period) { period = findPeriod(city.periods, eta); kind = 'period'; }
+      if (period) return { place, period, kind, source: 'eccc' };
+    }
+    return { place: firstPlace, source: 'eccc', error: 'No forecast for that time (too far ahead?)' };
+  }
+
+  // Environment Canada gives day/night periods by weekday name only, so their times are worked
+  // out in the location's own time zone (day 6 am–6 pm, night 6 pm–6 am).
+  const PROVINCE_TZ = {
+    nl: 'America/St_Johns', ns: 'America/Halifax', pe: 'America/Halifax', nb: 'America/Moncton',
+    qc: 'America/Toronto', on: 'America/Toronto', mb: 'America/Winnipeg', sk: 'America/Regina',
+    ab: 'America/Edmonton', bc: 'America/Vancouver', yt: 'America/Whitehorse', nt: 'America/Yellowknife',
+    nu: 'America/Iqaluit',
+  };
+  function ecccTimeZone(id, lat, lon) {
+    const prov = String(id).split('-')[0];
+    if (prov === 'on' && lon < -90) return 'America/Winnipeg';
+    if (prov === 'bc' && lon > -118) return 'America/Edmonton';
+    if (prov === 'nl' && lat > 51.5 && lon < -57) return 'America/Goose_Bay';
+    if (prov === 'nu') return lon < -102 ? 'America/Cambridge_Bay' : lon < -85 ? 'America/Rankin_Inlet' : 'America/Iqaluit';
+    return PROVINCE_TZ[prov] || 'UTC';
+  }
+  function zonedParts(tz, ms) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+    }).formatToParts(new Date(ms));
+    const g = (t) => +parts.find((p) => p.type === t).value;
+    return { y: g('year'), m: g('month') - 1, d: g('day'), h: g('hour'), min: g('minute'), s: g('second') };
+  }
+  function tzOffset(tz, ms) {
+    const p = zonedParts(tz, ms);
+    return Date.UTC(p.y, p.m, p.d, p.h, p.min, p.s) - Math.floor(ms / 1000) * 1000;
+  }
+  function zonedToUtc(tz, y, m, d, h) {
+    const guess = Date.UTC(y, m, d, h);
+    const first = guess - tzOffset(tz, guess);
+    return guess - tzOffset(tz, first);
+  }
+
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const LOP = { Nil: 0, Low: 20, Medium: 50, High: 80 };
+
+  function popFromText(text) {
+    const m = /(\d+)\s*percent chance/i.exec(text);
+    if (m) return +m[1];
+    if (/chance|risk|possib|a few|isolated/i.test(text)) return 40;
+    if (/rain|snow|flurr|shower|drizzle|pellets|squall|blizzard|thunder|hail/i.test(text)) return 70;
+    return 0;
+  }
+
+  function windText(speed, gust, unit = 'km/h') {
+    if (typeof speed !== 'number') return '';
+    if (speed === 0) return 'calm';
+    return `${speed} ${unit}${typeof gust === 'number' && gust > speed ? `, gusts ${gust} ${unit}` : ''}`;
+  }
+
+  function parseEcccCity(p) {
+    const id = p.identifier;
+    const prov = String(id).split('-')[0].toUpperCase();
+    const coords = /coords=([-\d.]+),([-\d.]+)/.exec(en(p.url) || '');
+    const lat = coords ? +coords[1] : 50, lon = coords ? +coords[2] : -90;
+    const tz = ecccTimeZone(id, lat, lon);
+    const place = `${en(p.name)}, ${prov}`;
+    const iso = (ms) => new Date(ms).toISOString();
+
+    const hourlyGroup = p.hourlyForecastGroup || {};
+    const issuedHourly = Date.parse(en(hourlyGroup.timestamp));
+    const hourly = (hourlyGroup.hourlyForecasts || []).map((h, i) => {
+      const start = Date.parse(h.timestamp);
+      const lop = h.lop || {};
+      const pop = typeof en(lop.value) === 'number' ? en(lop.value) : LOP[en(lop.category)];
+      const localHour = zonedParts(tz, start).h;
+      return {
+        // Stretch the first hour back to issue time so "leave now" is covered.
+        startTime: iso(i === 0 && issuedHourly < start ? issuedHourly : start),
+        endTime: iso(start + 3600e3),
+        isDaytime: localHour >= 6 && localHour < 18,
+        temperature: en(h.temperature?.value),
+        temperatureUnit: 'C',
+        shortForecast: en(h.condition) || '',
+        probabilityOfPrecipitation: { value: pop ?? popFromText(en(h.condition) || '') },
+        windSpeed: windText(en(h.wind?.speed?.value), en(h.wind?.gust?.value)),
+        windDirection: en(h.wind?.direction?.value) === 'VR' ? 'Variable' : en(h.wind?.direction?.value) || '',
+      };
+    });
+
+    const group = p.forecastGroup || {};
+    const issued = Date.parse(en(group.timestamp));
+    const periods = [];
+    if (!Number.isNaN(issued)) {
+      const start = zonedParts(tz, issued);
+      let cursor = Date.UTC(start.y, start.m, start.d - 1); // a calendar date, held as UTC midnight
+      for (const fc of group.forecasts || []) {
+        const label = en(fc.period?.value) || '';
+        const night = /night/i.test(label);
+        const weekday = WEEKDAYS.indexOf(label.split(' ')[0]);
+        if (weekday < 0) continue;
+        for (let i = 0; i < 7 && new Date(cursor).getUTCDay() !== weekday; i++) cursor += 864e5;
+        const d = new Date(cursor);
+        const [y, m, day] = [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()];
+        let from = zonedToUtc(tz, y, m, day, night ? 18 : 6);
+        const to = zonedToUtc(tz, y, m, day + (night ? 1 : 0), night ? 6 : 18);
+        if (!periods.length && issued < from) from = issued;
+        const temps = fc.temperatures?.temperature || [];
+        const temp = (Array.isArray(temps) ? temps : [temps])[0];
+        const wind = (fc.winds?.periods || [])[0];
+        const text = en(fc.textSummary) || '';
+        periods.push({
+          name: en(fc.period?.textForecastName) || label,
+          startTime: iso(from),
+          endTime: iso(to),
+          isDaytime: !night,
+          temperature: temp ? en(temp.value) : null,
+          temperatureUnit: 'C',
+          shortForecast: en(fc.abbreviatedForecast?.textSummary) || '',
+          detailedForecast: text,
+          probabilityOfPrecipitation: { value: popFromText(text) },
+          relativeHumidity: { value: en(fc.relativeHumidity?.value) ?? null },
+          windSpeed: wind ? windText(en(wind.speed?.value), en(wind.gust?.value)) : '',
+          windDirection: wind ? en(wind.direction) : '',
+        });
+      }
+    }
+    return { place, hourly, periods };
+  }
+
+  // Environment Canada alerts are polygons; ask for the ones touching a tiny box around the point.
+  async function ecccAlerts(sample) {
+    const d = 0.01;
+    const bbox = [sample.lon - d, sample.lat - d, sample.lon + d, sample.lat + d].map((v) => v.toFixed(4)).join(',');
+    try {
+      const data = await fetchJSON(`${ECCC}/collections/weather-alerts/items?f=json&skipGeometry=true&limit=50&bbox=${bbox}`, { retries: 1 });
+      const sev = { warning: 'Severe', watch: 'Moderate', advisory: 'Minor', statement: 'Minor' };
+      return (data.features || [])
+        .filter((f) => f.properties.status_en !== 'ended')
+        .map((f) => {
+          const a = f.properties;
+          const name = (a.alert_name_en || 'Weather alert').replace(/^\w/, (c) => c.toUpperCase());
+          return {
+            id: f.id,
+            properties: {
+              event: name,
+              severity: sev[a.alert_type] || 'Unknown',
+              headline: `${name} in effect for ${a.feature_name_en} (Environment Canada)`,
+              description: a.alert_text_en || '',
+              effective: a.validity_datetime,
+              ends: a.event_end_datetime,
+              expires: a.expiration_datetime,
+            },
+          };
+        });
     } catch {
       return [];
     }
@@ -694,9 +916,9 @@ button { font: inherit; cursor: pointer; }
     const f = wx.period.shortForecast.toLowerCase();
     const pop = wx.period.probabilityOfPrecipitation?.value ?? 0;
     if (/thunder|tornado|hurricane|tropical storm|blizzard/.test(f)) return { key: 'severe', color: 'var(--c-severe)', score: 5 };
-    if (/snow|sleet|ice|freezing|flurr|wintry/.test(f) && pop >= 30) return { key: 'snow', color: 'var(--c-snow)', score: 4 };
+    if (/snow|sleet|ice|freezing|flurr|wintry|pellets|squall/.test(f) && pop >= 30) return { key: 'snow', color: 'var(--c-snow)', score: 4 };
     if (/rain|shower|drizzle/.test(f) && pop >= 50) return { key: 'wet', color: 'var(--c-wet)', score: 3 };
-    if (pop >= 20 || /snow|rain|shower|drizzle|sleet|flurr/.test(f)) return { key: 'light', color: 'var(--c-light)', score: 2 };
+    if (pop >= 20 || /snow|rain|shower|drizzle|sleet|flurr|pellets|squall/.test(f)) return { key: 'light', color: 'var(--c-light)', score: 2 };
     if (/fog|haze|smoke|dust/.test(f)) return { key: 'fog', color: 'var(--c-fog)', score: 1 };
     return { key: 'clear', color: 'var(--c-clear)', score: 0 };
   }
@@ -707,14 +929,15 @@ button { font: inherit; cursor: pointer; }
     const day = period.isDaytime;
     if (/tornado/.test(f)) return '🌪️';
     if (/thunder/.test(f)) return '⛈️';
-    if (/blizzard|snow|flurr/.test(f)) return '🌨️';
-    if (/sleet|freezing|ice|wintry/.test(f)) return '🧊';
+    if (/blizzard|snow|flurr|squall/.test(f)) return '🌨️';
+    if (/sleet|freezing|ice|wintry|pellets/.test(f)) return '🧊';
     if (/rain|shower|drizzle/.test(f)) return /chance|slight|isolated|scattered/.test(f) ? (day ? '🌦️' : '🌧️') : '🌧️';
     if (/fog|haze|smoke|dust/.test(f)) return '🌫️';
     if (/wind|breezy|blustery/.test(f)) return '💨';
-    if (/mostly cloudy|cloudy|overcast/.test(f)) return '☁️';
-    if (/partly/.test(f)) return day ? '⛅' : '☁️';
-    if (/mostly sunny/.test(f)) return '🌤️';
+    if (/partly|mix of sun|a few clouds|clearing/.test(f)) return day ? '⛅' : '☁️';
+    if (/mostly sunny|mainly sunny/.test(f)) return '🌤️';
+    if (/mainly clear/.test(f)) return day ? '🌤️' : '🌙';
+    if (/cloud|overcast/.test(f)) return '☁️';
     if (/sunny|clear|fair/.test(f)) return day ? '☀️' : '🌙';
     return day ? '🌤️' : '🌙';
   }
@@ -731,7 +954,8 @@ button { font: inherit; cursor: pointer; }
   function fmtWind(period) {
     if (!period?.windSpeed) return '';
     let s = period.windSpeed;
-    if (units === 'C') s = s.replace(/\d+/g, (n) => Math.round(n * 1.609)).replace(/mph/g, 'km/h');
+    if (units === 'C' && /mph/.test(s)) s = s.replace(/\d+/g, (n) => Math.round(n * 1.609)).replace(/mph/g, 'km/h');
+    if (units === 'F' && /km\/h/.test(s)) s = s.replace(/\d+/g, (n) => Math.round(n / 1.609)).replace(/km\/h/g, 'mph');
     return `${period.windDirection || ''} ${s}`.trim();
   }
 
@@ -761,7 +985,7 @@ button { font: inherit; cursor: pointer; }
       depart = new Date(els.departTime.value);
       const diff = depart.getTime() - Date.now();
       if (diff < -15 * 60e3) return showStatus('That departure time is in the past.', 'error');
-      if (diff > MAX_DAYS_AHEAD * 864e5) return showStatus(`NOAA forecasts only extend about ${MAX_DAYS_AHEAD} days ahead.`, 'error');
+      if (diff > MAX_DAYS_AHEAD * 864e5) return showStatus(`Forecasts only extend about ${MAX_DAYS_AHEAD} days ahead.`, 'error');
     }
 
     els.go.disabled = true;
@@ -778,11 +1002,12 @@ button { font: inherit; cursor: pointer; }
       drawRoute(route, samples, null);
 
       let done = 0;
-      const progress = () => showStatus(`Fetching NOAA forecasts… ${done}/${samples.length}`, 'loading');
+      const progress = () => showStatus(`Fetching forecasts… ${done}/${samples.length}`, 'loading');
       progress();
       const weather = await mapLimit(samples, CONCURRENCY, async (s) => {
         const eta = new Date(depart.getTime() + s.offset * 1000);
-        const [wx, alerts] = await Promise.all([weatherFor(s, eta), alertsFor(s)]);
+        const wx = await weatherFor(s, eta);
+        const alerts = await alertsFor(s, wx);
         done++;
         progress();
         return { ...s, eta, wx, alerts };
@@ -792,9 +1017,9 @@ button { font: inherit; cursor: pointer; }
       render(lastResult);
       const failed = weather.filter((w) => w.wx.error).length;
       if (failed === weather.length) {
-        showStatus('No NOAA forecasts were available for this route. NOAA covers only the US and its territories.', 'error');
+        showStatus('No forecasts were available for this route. Forecasts cover the US, its territories and Canada.', 'error');
       } else if (failed) {
-        showStatus(`${failed} of ${weather.length} points had no NOAA forecast (shown in gray).`, '');
+        showStatus(`${failed} of ${weather.length} points had no forecast (shown in gray).`, '');
       } else {
         hideStatus();
       }
@@ -870,7 +1095,11 @@ button { font: inherit; cursor: pointer; }
     const arrival = new Date(depart.getTime() + route.duration * 1000);
     const dep = fmtTime(depart, new Date()), arr = fmtTime(arrival, depart);
     const valid = samples.filter((s) => s.wx.period);
-    const temps = valid.map((s) => s.wx.period.temperature);
+    // NOAA reports °F and Environment Canada °C: compare in °F.
+    const temps = valid
+      .map((s) => s.wx.period)
+      .filter((p) => typeof p.temperature === 'number')
+      .map((p) => (p.temperatureUnit === 'C' ? p.temperature * 9 / 5 + 32 : p.temperature));
     const worstIdx = classes.reduce((best, c, i) => (c.score > classes[best].score ? i : best), 0);
     const worst = classes[worstIdx];
     const maxPop = Math.max(0, ...valid.map((s) => s.wx.period.probabilityOfPrecipitation?.value ?? 0));
@@ -883,7 +1112,7 @@ button { font: inherit; cursor: pointer; }
       verdict = `<b>Heads up:</b> ${escapeHtml(ws.wx.period.shortForecast)} near ${escapeHtml(ws.wx.place || 'the route')} around ${t.time}${t.day ? ` ${t.day}` : ''}.`;
     }
     const tempRange = temps.length
-      ? `${fmtTemp({ temperature: Math.min(...temps), temperatureUnit: valid[0].wx.period.temperatureUnit })}–${fmtTemp({ temperature: Math.max(...temps), temperatureUnit: valid[0].wx.period.temperatureUnit })}`
+      ? `${fmtTemp({ temperature: Math.min(...temps), temperatureUnit: 'F' })}–${fmtTemp({ temperature: Math.max(...temps), temperatureUnit: 'F' })}`
       : '–';
     els.summary.innerHTML = `
       <h2>${escapeHtml(from.label)} → ${escapeHtml(to.label)}</h2>
@@ -985,6 +1214,7 @@ button { font: inherit; cursor: pointer; }
       ${dewTxt ? `<div>Dew point: ${dewTxt}</div>` : ''}
       ${p.detailedForecast ? `<div style="margin-top:4px">${escapeHtml(p.detailedForecast)}</div>` : ''}
       ${s.wx.kind === 'period' ? `<div style="margin-top:4px;color:#667">${escapeHtml(p.name)} forecast (hourly not available that far out)</div>` : ''}
+      <div style="margin-top:4px;color:#667">Source: ${s.wx.source === 'eccc' ? 'Environment Canada' : 'NOAA / NWS'}</div>
     </div>`;
   }
 

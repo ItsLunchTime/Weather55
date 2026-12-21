@@ -1,6 +1,6 @@
 # Route Weather
 
-A single-file HTML5 app that shows the **NOAA / National Weather Service forecast along a driving route**, timed to when you will reach each part of the drive. It works on phones and desktops, needs no API keys, and has no build step or server: everything is in `index.html`.
+A single-file HTML5 app that shows the **weather forecast along a driving route in the US and Canada**, timed to when you will reach each part of the drive. It works on phones and desktops, needs no API keys, and has no build step or server: everything is in `index.html`.
 
 ## Get the app
 **[▶ Open Route Weather in your browser](https://raw.githack.com/ItsLunchTime/Weather55/HEAD/index.html)**: nothing to install. Served from this repo by [raw.githack.com](https://raw.githack.com/), a free service that serves GitHub files as working web pages.
@@ -15,24 +15,27 @@ Or download it to use from your own device:
 Opening `index.html` on GitHub only shows its source code. GitHub displays files rather than running them, so download it first.
 
 ## Features
-- Enter a start and destination as an address, a city, or `lat, lon`. You can also use **◎ My location**, or tap the map and choose *Start here* or *Go here*.
-- **Leave now** or **Select a time**. The time can be up to about 7 days ahead, which is as far as NOAA forecasts go.
-- The route is sampled every 30 minutes of driving (at most 24 points). Each point gets the NWS **hourly** forecast for your estimated arrival time there. If the hourly forecast doesn't reach that far, the app uses the 12-hour period forecast instead.
+- Enter a start and destination as an address, a city ("Kingston, ON" works), or `lat, lon`. You can also use **◎ My location**, or tap the map and choose *Start here* or *Go here*.
+- **Leave now** or **Select a time**. The time can be up to about 7 days ahead, which is about as far as the forecasts go.
+- The route is sampled every 30 minutes of driving (at most 24 points). Each point gets the **hourly** forecast for your estimated arrival time there. If the hourly forecast doesn't reach that far, the app uses the day/night forecast instead.
+- **US points** use NOAA's National Weather Service. **Canadian points** use Environment and Climate Change Canada, from the nearest of its ~840 forecast locations within 100 km. Routes that cross the border switch services automatically.
 - The route line is colored by conditions: clear, chance of precipitation, rain, snow or ice, storms. Each point gets a marker showing temperature and an icon.
 - A summary shows distance, drive time, temperature range, arrival time and the worst stretch of the drive.
-- **Active NWS alerts** (warnings, watches, advisories) along the route are listed if they are in effect while you pass through.
+- **Active weather alerts** (warnings, watches, advisories, special statements) from both services are listed if they are in effect while you pass through.
 - °F/°C toggle (also switches miles to km). Light and dark mode.
 
 ## Data sources (all public and free)
 | What | Service |
 |---|---|
-| Weather forecasts and alerts | [api.weather.gov](https://www.weather.gov/documentation/services-web-api) (NOAA NWS) |
+| US forecasts and alerts | [api.weather.gov](https://www.weather.gov/documentation/services-web-api) (NOAA NWS) |
+| Canadian forecasts and alerts | [api.weather.gc.ca](https://eccc-msc.github.io/open-data/msc-geomet/readme_en/) (Environment and Climate Change Canada, MSC GeoMet) |
 | Map tiles | [OpenStreetMap](https://www.openstreetmap.org/copyright) via [Leaflet](https://leafletjs.com/) |
 | Address search | [Photon](https://photon.komoot.io/) (OpenStreetMap data), falling back to [Nominatim](https://nominatim.org/) |
 | Driving route | [OSRM](https://project-osrm.org/) public demo server |
 
 ## Limitations
-- NWS forecasts cover only the US and its territories. Points outside that area show "No data".
+- Forecasts cover the US, its territories and Canada. Points elsewhere, or more than 100 km from any Canadian forecast location (parts of the far north), show "No data".
+- Canadian forecasts are for the nearest town, not the exact point, and their hourly forecast covers the next 24 hours. Beyond that, Canadian points use day/night forecasts.
 - OSRM drive times assume free-flowing traffic and no stops.
 - The public Nominatim and OSRM servers are free demo services with fair-use limits. For heavy use, host your own or switch to a commercial provider.
 
@@ -44,4 +47,4 @@ Notes:
 - If you'd rather host it, any static web server (or GitHub Pages) can serve the same file as-is.
 
 ## License
-[MIT](LICENSE) © 2026 ItsLunchTime. Weather data comes from NOAA/NWS (public domain). Map data © OpenStreetMap contributors (ODbL).
+[MIT](LICENSE) © 2026 ItsLunchTime. Weather data comes from NOAA/NWS (public domain) and Environment and Climate Change Canada ([Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada)). Map data © OpenStreetMap contributors (ODbL).
