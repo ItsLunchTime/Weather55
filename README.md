@@ -2,6 +2,11 @@
 
 A single-file HTML5 app that shows the **NOAA / National Weather Service forecast along a driving route**, timed to when you will reach each part of the drive. It works on phones and desktops, needs no API keys, and has no build step or server: everything is in `index.html`.
 
+## Get the app
+**[⬇ Download Route Weather (index.html)](https://github.com/ItsLunchTime/Weather55/raw/HEAD/index.html)**
+
+Save the file, then open it in any browser. If the link shows source code instead of downloading, use your browser's *Save Page As* (or *Download raw file* on [the file's GitHub page](index.html)) and open the saved file.
+
 ## Features
 - Enter a start and destination as an address, a city, or `lat, lon`. You can also use **◎ My location**, or tap the map and choose *Start here* or *Go here*.
 - **Leave now** or **Select a time**. The time can be up to about 7 days ahead, which is as far as NOAA forecasts go.
