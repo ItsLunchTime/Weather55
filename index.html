@@ -674,9 +674,10 @@ button { font: inherit; cursor: pointer; }
   function sampleRoute(route) {
     const total = route.time[route.time.length - 1];
     const step = Math.max(MIN_SAMPLE_SECONDS, total / (MAX_SAMPLES - 1));
-    const targets = [];
-    for (let t = 0; t < total - step * 0.4; t += step) targets.push(t);
-    targets.push(total);
+    // Always the start and the end, even on a trip shorter than one step.
+    const targets = [0];
+    for (let t = step; t < total - step * 0.4; t += step) targets.push(t);
+    if (total > 0) targets.push(total);
 
     const samples = [];
     let j = 0;
