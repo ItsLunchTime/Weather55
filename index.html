@@ -602,7 +602,10 @@ button { font: inherit; cursor: pointer; }
     const street = p.street ? streetLabel(p.street, p.housenumber, q) : null;
     const isCode = p.type === 'postcode' || /^\d{5}(-\d{4})?$|^[A-Z]\d[A-Z] ?\d[A-Z]\d$/i.test(p.name || '');
     const typedAddress = street && (/^\s*\d/.test(q) || (p.housenumber && q.includes(p.housenumber)));
-    const parts = typedAddress ? [street, p.city || p.county] : [isCode ? null : p.name || street, p.city || p.county, p.state];
+    const isPlace = ['city', 'town', 'village', 'hamlet', 'locality', 'district'].includes(p.type) || p.osm_key === 'place';
+    const parts = typedAddress ? [street, p.city || p.county]
+      : isPlace && p.name ? [p.name, p.state || p.country]
+      : [isCode ? null : p.name || street, p.city || p.county, p.state];
     const label = [...new Set(parts.filter(Boolean))].slice(0, 3).join(', ');
     return { lat, lon, label: label || q };
   }
