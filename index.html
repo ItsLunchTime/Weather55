@@ -10,7 +10,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d4f91">
-  <meta name="description" content="See the NOAA and Environment Canada forecast along your driving route, timed to when you'll actually be there.">
+  <meta name="description" content="See the weather forecast along your driving route in the US, Canada and Europe, timed to when you'll actually be there.">
   <title>Route Weather</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%231d4f91%22/%3E%3Cpath%20d%3D%22M12%2050%20C24%2040%2022%2030%2034%2028%20S50%2018%2052%2012%22%20fill%3D%22none%22%20stroke%3D%22%237fb6e6%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22%20stroke-dasharray%3D%222%208%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2250%22%20r%3D%225%22%20fill%3D%22%232e9d5b%22/%3E%3Ccircle%20cx%3D%2252%22%20cy%3D%2212%22%20r%3D%225%22%20fill%3D%22%23d0342c%22/%3E%3Ccircle%20cx%3D%2240%22%20cy%3D%2238%22%20r%3D%229%22%20fill%3D%22%23ffd34d%22/%3E%3Cpath%20d%3D%22M24%2046a8%208%200%200%201%202-15.7A10%2010%200%200%201%2045%2033a6.5%206.5%200%200%201-1%2013z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -247,7 +247,7 @@ button { font: inherit; cursor: pointer; }
     <aside class="panel">
       <header class="brand">
         <h1>Route Weather</h1>
-        <p class="tagline">US and Canadian forecasts for each stretch of your drive, at the time you'll be there.</p>
+        <p class="tagline">US, Canadian and European forecasts for each stretch of your drive, at the time you'll be there.</p>
       </header>
 
       <form id="route-form" class="card" autocomplete="off">
@@ -294,10 +294,12 @@ button { font: inherit; cursor: pointer; }
 
       <footer class="credits">
         Weather: <a href="https://www.weather.gov/documentation/services-web-api" target="_blank" rel="noopener">NOAA / National Weather Service</a> and
-        <a href="https://eccc-msc.github.io/open-data/msc-geomet/readme_en/" target="_blank" rel="noopener">Environment and Climate Change Canada</a> ·
+        <a href="https://eccc-msc.github.io/open-data/msc-geomet/readme_en/" target="_blank" rel="noopener">Environment and Climate Change Canada</a>;
+        Europe: <a href="https://www.dwd.de/" target="_blank" rel="noopener">Deutscher Wetterdienst</a> via <a href="https://brightsky.dev/" target="_blank" rel="noopener">Bright Sky</a> and
+        <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway</a> (CC BY 4.0) ·
         Routing: <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> ·
         Geocoding &amp; map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>.
-        Drive times assume no traffic. Forecasts cover the US, its territories and Canada.
+        Drive times assume no traffic. Forecasts cover the US, its territories, Canada and Europe.
       </footer>
     </aside>
 
@@ -323,11 +325,14 @@ button { font: inherit; cursor: pointer; }
 
   const NWS = 'https://api.weather.gov';
   const ECCC = 'https://api.weather.gc.ca';
+  const BRIGHTSKY = 'https://api.brightsky.dev';
+  const METNO = 'https://api.met.no/weatherapi/locationforecast/2.0';
   const OSRM = 'https://router.project-osrm.org';
   const NOMINATIM = 'https://nominatim.openstreetmap.org';
   const PHOTON = 'https://photon.komoot.io';
-  // Forecast coverage: US states and territories (NOAA) plus Canada (Environment Canada).
-  const COUNTRY_CODES = 'us,pr,vi,gu,as,mp,ca';
+  // Forecast coverage: US states and territories (NOAA), Canada (Environment Canada) and Europe (DWD / MET Norway).
+  const EUROPE_CODES = 'al,ad,at,ax,ba,be,bg,by,ch,cy,cz,de,dk,ee,es,fi,fo,fr,gb,gg,gi,gr,hr,hu,ie,im,is,it,je,li,lt,lu,lv,mc,md,me,mk,mt,nl,no,pl,pt,ro,rs,ru,se,si,sj,sk,sm,tr,ua,va,xk';
+  const COUNTRY_CODES = `us,pr,vi,gu,as,mp,ca,${EUROPE_CODES}`;
 
   const MIN_SAMPLE_SECONDS = 30 * 60; // a forecast point at least every 30 min of driving…
   const MAX_SAMPLES = 24;              // …but never more than this many (NWS rate limits)
@@ -523,7 +528,7 @@ button { font: inherit; cursor: pointer; }
         }
       }
     }
-    throw new Error(`Couldn't find “${q}”. Try “City, ST” or a fuller US or Canadian address — or tap the map to set the point.`);
+    throw new Error(`Couldn't find “${q}”. Try “City, ST” or a fuller address in the US, Canada or Europe — or tap the map to set the point.`);
   }
 
   const REGIONS = {
@@ -569,12 +574,28 @@ button { font: inherit; cursor: pointer; }
     return out;
   }
 
+  // A trailing two-letter code can name a US state, a Canadian province or a European country,
+  // sometimes all at once ("Berlin, DE" is Germany, "Dover, DE" is Delaware). Search without the
+  // code, or with a region spelled out, and then prefer results that match either meaning.
+  function trailingHint(q) {
+    const m = /^(.*?)(?:,\s*|\s+)([A-Za-z]{2})(\s+[\dA-Za-z][\dA-Za-z -]{2,8})?\s*$/.exec(q);
+    if (!m) return null;
+    const code = m[2].toUpperCase();
+    const region = REGIONS[code];
+    const country = EUROPE_CODES.split(',').includes(code.toLowerCase());
+    if (!region && !country) return null;
+    return { code, region, base: `${m[1]}${m[3] || ''}`.trim() };
+  }
+
   async function geocodePhoton(q) {
-    // lat/lon only bias the ranking towards North America; results are still filtered by country below.
-    const url = `${PHOTON}/api/?limit=10&lang=en&lat=45&lon=-95&q=${encodeURIComponent(expandStateAbbrev(q))}`;
+    const hint = trailingHint(q);
+    const query = !hint ? q : hint.region && !EUROPE_CODES.split(',').includes(hint.code.toLowerCase()) ? expandStateAbbrev(q) : hint.base;
+    const url = `${PHOTON}/api/?limit=15&lang=en&q=${encodeURIComponent(query)}`;
     const data = await fetchJSON(url, { retries: 1 });
     const allowed = COUNTRY_CODES.toUpperCase().split(',');
-    const f = (data.features || []).find((x) => allowed.includes((x.properties.countrycode || '').toUpperCase()));
+    const usable = (data.features || []).filter((x) => allowed.includes((x.properties.countrycode || '').toUpperCase()));
+    const matchesHint = (x) => (x.properties.countrycode || '').toUpperCase() === hint.code || (hint.region && x.properties.state === hint.region);
+    const f = (hint && usable.find(matchesHint)) || usable[0];
     if (!f) return null;
     const p = f.properties;
     const [lon, lat] = f.geometry.coordinates;
@@ -586,13 +607,21 @@ button { font: inherit; cursor: pointer; }
     return { lat, lon, label: label || q };
   }
 
+  // Nominatim's usage policy: at most one request per second, so requests queue up here.
   let lastNominatim = 0;
+  let nominatimChain = Promise.resolve();
+  function nominatimTurn() {
+    const turn = nominatimChain.then(async () => {
+      const wait = lastNominatim + 1100 - Date.now();
+      if (wait > 0) await sleep(wait);
+      lastNominatim = Date.now();
+    });
+    nominatimChain = turn.catch(() => {});
+    return turn;
+  }
   async function geocodeNominatim(q) {
-    // Nominatim's usage policy: at most one request per second.
-    const wait = lastNominatim + 1100 - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastNominatim = Date.now();
-    const url = `${NOMINATIM}/search?format=jsonv2&limit=1&addressdetails=1&countrycodes=${COUNTRY_CODES}&q=${encodeURIComponent(q)}`;
+    await nominatimTurn();
+    const url = `${NOMINATIM}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=en&countrycodes=${COUNTRY_CODES}&q=${encodeURIComponent(q)}`;
     const results = await fetchJSON(url, { retries: 1 });
     if (!results.length) return null;
     const r = results[0];
@@ -694,8 +723,10 @@ button { font: inherit; cursor: pointer; }
     return periods.find((p) => new Date(p.startTime).getTime() <= t && t < new Date(p.endTime).getTime());
   }
 
-  // Try NOAA first; where it has no coverage (404), use Environment Canada.
+  // Europe uses DWD (via Bright Sky) and MET Norway. Elsewhere try NOAA first; where it has no
+  // coverage (404), use Environment Canada.
   async function weatherFor(sample, eta) {
+    if (inEurope(sample.lat, sample.lon)) return europeWeather(sample, eta);
     const us = await nwsWeather(sample, eta);
     if (!us.outside) return us;
     const ca = await ecccWeather(sample, eta);
@@ -732,6 +763,7 @@ button { font: inherit; cursor: pointer; }
 
   async function alertsFor(sample, wx) {
     if (wx.source === 'eccc') return ecccAlerts(sample);
+    if (wx.source === 'dwd' || wx.source === 'met') return inGermany(sample.lat, sample.lon) ? dwdAlerts(sample) : [];
     if (wx.source !== 'nws') return [];
     try {
       const data = await fetchJSON(`${NWS}/alerts/active?point=${sample.lat.toFixed(4)},${sample.lon.toFixed(4)}`, { retries: 1 });
@@ -945,12 +977,223 @@ button { font: inherit; cursor: pointer; }
     }
   }
 
+  // ---------- Weather (Europe: DWD via Bright Sky, with MET Norway as backup) ----------
+  // Rough outline of Europe (lon, lat), drawn to keep out North Africa, the Middle East and the
+  // Caucasus, plus boxes for the Canaries and Madeira, the Azores and Cyprus.
+  const EUROPE_OUTLINE = [
+    [-31.5, 60], [-31.5, 81], [60, 81], [60, 50], [50, 46], [47, 44], [40, 43.5], [37, 44], [30, 42.6],
+    [29.6, 41.2], [26.2, 40.0], [26.45, 39.45], [26.75, 39.1], [26.22, 38.4], [27.1, 37.7], [27.35, 36.8],
+    [27.9, 36.6], [28.45, 36.5], [28.4, 35.8], [23.5, 34.6], [15.5, 35.2], [11.6, 35.3], [11.4, 37.15], [8.5, 37.6], [0, 37.4],
+    [-2.0, 36.5], [-5.3, 35.95], [-6.3, 35.95], [-10.5, 36.5], [-12, 48],
+  ];
+  const EUROPE_BOXES = [
+    [-18.5, 27.5, -13.3, 33.2], // Canary Islands and Madeira
+    [-31.5, 36.5, -24.5, 40.0], // Azores
+    [32.0, 34.4, 34.7, 35.8], // Cyprus
+  ];
+  function inPolygon(lon, lat, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function inEurope(lat, lon) {
+    return inPolygon(lon, lat, EUROPE_OUTLINE) ||
+      EUROPE_BOXES.some(([w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n);
+  }
+  const inGermany = (lat, lon) => lat >= 47.2 && lat <= 55.1 && lon >= 5.8 && lon <= 15.1;
+
+  const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+  const compass = (deg) => (typeof deg === 'number' ? COMPASS[Math.round(deg / 22.5) % 16] : '');
+  const round = (v) => (typeof v === 'number' ? Math.round(v) : v);
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  // Day or night from the sun's rough local time, for forecasts that don't say.
+  const solarDay = (ms, lon) => { const h = (new Date(ms).getUTCHours() + lon / 15 + 24) % 24; return h >= 6 && h < 18; };
+
+  async function europeWeather(sample, eta) {
+    const [dwd, name] = await Promise.all([
+      brightSky(sample, eta).catch(() => null),
+      reversePlace(sample.lat, sample.lon),
+    ]);
+    if (dwd) {
+      const place = name || dwd.station || await nominatimPlace(sample.lat, sample.lon) || `${sample.lat.toFixed(3)}, ${sample.lon.toFixed(3)}`;
+      return { place, period: dwd.period, kind: 'hourly', source: 'dwd' };
+    }
+    const met = await metNorway(sample, eta).catch(() => null);
+    const place = name || await nominatimPlace(sample.lat, sample.lon) || `${sample.lat.toFixed(3)}, ${sample.lon.toFixed(3)}`;
+    if (met) return { place, period: met.period, kind: met.kind, source: 'met' };
+    return { place, source: 'met', error: 'No forecast for that time (too far ahead?)' };
+  }
+
+  // DWD's MOSMIX station forecasts: hourly for 10 days at ~5,000 stations, most of them in Europe.
+  const BRIGHTSKY_TEXT = {
+    'clear-day': 'Sunny', 'clear-night': 'Clear', 'partly-cloudy-day': 'Partly cloudy', 'partly-cloudy-night': 'Partly cloudy',
+    cloudy: 'Cloudy', fog: 'Fog', wind: 'Windy', rain: 'Rain', sleet: 'Sleet', snow: 'Snow', hail: 'Hail', thunderstorm: 'Thunderstorms',
+  };
+  async function brightSky(sample, eta) {
+    const t = eta.getTime();
+    const from = new Date(t - 90 * 60e3).toISOString(), to = new Date(t + 90 * 60e3).toISOString();
+    const data = await fetchJSON(`${BRIGHTSKY}/weather?lat=${sample.lat.toFixed(4)}&lon=${sample.lon.toFixed(4)}` +
+      `&date=${encodeURIComponent(from)}&last_date=${encodeURIComponent(to)}&max_dist=50000`, { retries: 1 });
+    // Values are for the hour around each timestamp: use the closest one.
+    const rec = (data.weather || [])
+      .filter((w) => typeof w.temperature === 'number')
+      .sort((a, b) => Math.abs(Date.parse(a.timestamp) - t) - Math.abs(Date.parse(b.timestamp) - t))[0];
+    if (!rec || Math.abs(Date.parse(rec.timestamp) - t) > 90 * 60e3) return null;
+    const src = (data.sources || []).find((x) => x.id === rec.source_id) || {};
+    const ts = Date.parse(rec.timestamp);
+    const precip = ['rain', 'sleet', 'snow'].includes(rec.icon);
+    let text = BRIGHTSKY_TEXT[rec.icon] || cap(rec.condition || '') || 'Unknown';
+    const pop = rec.precipitation_probability;
+    if (precip && typeof pop === 'number' && pop < 50) text = `Chance of ${text.toLowerCase()}`;
+    else if (precip && typeof rec.precipitation === 'number' && rec.precipitation < 0.5) text = `Light ${text.toLowerCase()}`;
+    const station = stationName(src.station_name);
+    return {
+      station: station ? (src.distance > 15000 ? `near ${station}` : station) : '',
+      period: {
+        startTime: new Date(ts - 30 * 60e3).toISOString(),
+        endTime: new Date(ts + 30 * 60e3).toISOString(),
+        isDaytime: /-night$/.test(rec.icon || '') ? false : /-day$/.test(rec.icon || '') ? true : solarDay(ts, sample.lon),
+        temperature: rec.temperature,
+        temperatureUnit: 'C',
+        shortForecast: text,
+        probabilityOfPrecipitation: { value: typeof pop === 'number' ? pop : popFromText(text) },
+        relativeHumidity: { value: round(rec.relative_humidity) ?? null },
+        dewpoint: { value: rec.dew_point ?? null },
+        windSpeed: windText(round(rec.wind_speed), round(rec.wind_gust_speed)),
+        windDirection: compass(rec.wind_direction),
+      },
+    };
+  }
+
+  // DWD station names are upper case and often German ("MAILAND", "WARSCHAU"): tidy them up.
+  const EXONYMS = {
+    ATHEN: 'Athens', BELGRAD: 'Belgrade', BRUESSEL: 'Brussels', BUKAREST: 'Bucharest', DANZIG: 'Gdańsk', FLORENZ: 'Florence',
+    GENF: 'Geneva', KIEW: 'Kyiv', KOELN: 'Cologne', KOPENHAGEN: 'Copenhagen', KRAKAU: 'Kraków', LISSABON: 'Lisbon',
+    LUETTICH: 'Liège', MAILAND: 'Milan', MOSKAU: 'Moscow', MUENCHEN: 'Munich', NEAPEL: 'Naples', NUERNBERG: 'Nuremberg',
+    PRAG: 'Prague', ROM: 'Rome', VENEDIG: 'Venice', WARSCHAU: 'Warsaw', WIEN: 'Vienna', ZUERICH: 'Zurich', DUESSELDORF: 'Düsseldorf',
+    LISBOA: 'Lisbon', ROMA: 'Rome', MILANO: 'Milan', PRAHA: 'Prague', KOEBENHAVN: 'Copenhagen',
+  };
+  function stationName(raw) {
+    if (!raw || /_|\bnew\b/i.test(raw)) return '';
+    const first = raw.split('/')[0].replace(/\(.*?\)/g, '').trim();
+    const head = first.split(/[\s-]/)[0];
+    if (EXONYMS[first]) return EXONYMS[first];
+    if (EXONYMS[head]) return EXONYMS[head];
+    return first.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase());
+  }
+
+  // Name the town at a route point (Photon reverse geocoding); optional, so failures are quiet.
+  const placeCache = new Map();
+  function reversePlace(lat, lon) {
+    const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+    if (!placeCache.has(key)) {
+      placeCache.set(key, fetchJSON(`${PHOTON}/reverse?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&lang=en&limit=1`, { retries: 0 })
+        .then((d) => {
+          const p = d.features?.[0]?.properties;
+          if (!p) return '';
+          const town = p.city || (['city', 'town', 'village', 'hamlet'].includes(p.type) ? p.name : '') || p.county || p.state;
+          return town ? `${town}, ${(p.countrycode || '').toUpperCase()}`.replace(/, $/, '') : '';
+        })
+        .catch(() => ''));
+    }
+    return placeCache.get(key);
+  }
+
+  // Last-resort town name from Nominatim (works when the page has a web address, not from a file).
+  async function nominatimPlace(lat, lon) {
+    try {
+      await nominatimTurn();
+      const r = await fetchJSON(`${NOMINATIM}/reverse?format=jsonv2&zoom=10&accept-language=en&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, { retries: 0 });
+      const a = r.address || {};
+      const town = a.city || a.town || a.village || a.municipality || a.county || a.state;
+      return town ? `${town}, ${(a.country_code || '').toUpperCase()}`.replace(/, $/, '') : '';
+    } catch {
+      return '';
+    }
+  }
+
+  // MET Norway: model forecasts for any point, hourly for ~2.5 days, then 6-hourly to ~10 days.
+  const metCache = new Map();
+  function metText(code) {
+    let base = String(code || '').replace(/_(day|night|polartwilight)$/, '');
+    const thunder = base.endsWith('andthunder');
+    base = base.replace(/andthunder$/, '');
+    const fixed = { clearsky: 'Clear', fair: 'Mostly clear', partlycloudy: 'Partly cloudy', cloudy: 'Cloudy', fog: 'Fog' }[base];
+    if (fixed) return fixed;
+    const m = /^(light|heavy)?(rain|sleet|snow)(showers)?$/.exec(base);
+    if (!m) return cap(base) || 'Unknown';
+    return cap(`${m[1] ? `${m[1]} ` : ''}${m[2]}${m[3] ? ' showers' : ''}${thunder ? ' and thunder' : ''}`);
+  }
+  async function metNorway(sample, eta) {
+    const key = `${sample.lat.toFixed(2)},${sample.lon.toFixed(2)}`;
+    if (!metCache.has(key)) {
+      const p = fetchJSON(`${METNO}/compact?lat=${sample.lat.toFixed(2)}&lon=${sample.lon.toFixed(2)}`, { retries: 1 });
+      p.catch(() => metCache.delete(key));
+      metCache.set(key, p);
+    }
+    const series = (await metCache.get(key)).properties.timeseries;
+    const t = eta.getTime();
+    for (let i = series.length - 1; i >= 0; i--) {
+      const step = series[i], start = Date.parse(step.time);
+      if (start > t) continue;
+      const one = step.data.next_1_hours, six = step.data.next_6_hours;
+      const block = one || six;
+      const hours = one ? 1 : 6;
+      if (!block || t >= start + hours * 3600e3) return null;
+      const d = step.data.instant.details;
+      const code = block.summary?.symbol_code || '';
+      const text = metText(code);
+      return {
+        kind: one ? 'hourly' : 'period',
+        period: {
+          name: '6-hour',
+          startTime: new Date(start).toISOString(),
+          endTime: new Date(start + hours * 3600e3).toISOString(),
+          isDaytime: /_night$/.test(code) ? false : /_day$/.test(code) ? true : solarDay(start, sample.lon),
+          temperature: d.air_temperature,
+          temperatureUnit: 'C',
+          shortForecast: text,
+          probabilityOfPrecipitation: { value: popFromText(text) },
+          relativeHumidity: { value: round(d.relative_humidity) ?? null },
+          windSpeed: windText(round(d.wind_speed * 3.6)),
+          windDirection: compass(d.wind_from_direction),
+        },
+      };
+    }
+    return null;
+  }
+
+  // DWD warnings (Germany only), via Bright Sky.
+  async function dwdAlerts(sample) {
+    try {
+      const data = await fetchJSON(`${BRIGHTSKY}/alerts?lat=${sample.lat.toFixed(4)}&lon=${sample.lon.toFixed(4)}`, { retries: 1 });
+      return (data.alerts || []).map((a) => ({
+        id: `dwd-${a.id}`,
+        properties: {
+          event: cap(a.event_en || a.headline_en || 'Weather warning'),
+          severity: cap(a.severity || 'unknown'),
+          headline: `${a.headline_en || a.event_en || ''} (DWD)`,
+          description: a.description_en || '',
+          instruction: a.instruction_en || '',
+          effective: a.effective,
+          onset: a.onset,
+          expires: a.expires,
+        },
+      }));
+    } catch {
+      return [];
+    }
+  }
+
   // ---------- Classification & formatting ----------
   function classify(wx) {
     if (!wx || wx.error) return { key: 'unknown', color: 'var(--c-unknown)', score: -1 };
     const f = wx.period.shortForecast.toLowerCase();
     const pop = wx.period.probabilityOfPrecipitation?.value ?? 0;
-    if (/thunder|tornado|hurricane|tropical storm|blizzard/.test(f)) return { key: 'severe', color: 'var(--c-severe)', score: 5 };
+    if (/thunder|tornado|hurricane|tropical storm|blizzard|hail/.test(f)) return { key: 'severe', color: 'var(--c-severe)', score: 5 };
     if (/snow|sleet|ice|freezing|flurr|wintry|pellets|squall/.test(f) && pop >= 30) return { key: 'snow', color: 'var(--c-snow)', score: 4 };
     if (/rain|shower|drizzle/.test(f) && pop >= 50) return { key: 'wet', color: 'var(--c-wet)', score: 3 };
     if (pop >= 20 || /snow|rain|shower|drizzle|sleet|flurr|pellets|squall/.test(f)) return { key: 'light', color: 'var(--c-light)', score: 2 };
@@ -965,7 +1208,7 @@ button { font: inherit; cursor: pointer; }
     if (/tornado/.test(f)) return '🌪️';
     if (/thunder/.test(f)) return '⛈️';
     if (/blizzard|snow|flurr|squall/.test(f)) return '🌨️';
-    if (/sleet|freezing|ice|wintry|pellets/.test(f)) return '🧊';
+    if (/sleet|freezing|ice|wintry|pellets|hail/.test(f)) return '🧊';
     if (/rain|shower|drizzle/.test(f)) return /chance|slight|isolated|scattered/.test(f) ? (day ? '🌦️' : '🌧️') : '🌧️';
     if (/fog|haze|smoke|dust/.test(f)) return '🌫️';
     if (/wind|breezy|blustery/.test(f)) return '💨';
@@ -1055,7 +1298,7 @@ button { font: inherit; cursor: pointer; }
         .filter((p) => p.approx)
         .map((p) => `Couldn't find the exact address “${p.approx}”, so this uses ${p.label} instead.`);
       if (failed === weather.length) {
-        showStatus('No forecasts were available for this route. Forecasts cover the US, its territories and Canada.', 'error');
+        showStatus('No forecasts were available for this route. Forecasts cover the US, its territories, Canada and Europe.', 'error');
       } else if (failed) {
         notes.push(`${failed} of ${weather.length} points had no forecast (shown in gray).`);
       }
@@ -1234,6 +1477,7 @@ button { font: inherit; cursor: pointer; }
     li.animate([{ background: 'rgba(44,107,196,.18)' }, { background: '' }], { duration: 1200 });
   }
 
+  const SOURCE_NAMES = { nws: 'NOAA / NWS', eccc: 'Environment Canada', dwd: 'DWD (German Weather Service) via Bright Sky', met: 'MET Norway' };
   function popupHtml(s, depart) {
     const p = s.wx.period;
     const t = fmtTime(s.eta, depart);
@@ -1254,7 +1498,7 @@ button { font: inherit; cursor: pointer; }
       ${dewTxt ? `<div>Dew point: ${dewTxt}</div>` : ''}
       ${p.detailedForecast ? `<div style="margin-top:4px">${escapeHtml(p.detailedForecast)}</div>` : ''}
       ${s.wx.kind === 'period' ? `<div style="margin-top:4px;color:#667">${escapeHtml(p.name)} forecast (hourly not available that far out)</div>` : ''}
-      <div style="margin-top:4px;color:#667">Source: ${s.wx.source === 'eccc' ? 'Environment Canada' : 'NOAA / NWS'}</div>
+      <div style="margin-top:4px;color:#667">Source: ${SOURCE_NAMES[s.wx.source] || 'NOAA / NWS'}</div>
     </div>`;
   }
 
